@@ -210,6 +210,20 @@ def test_batch_merge_later_file_wins_and_provenance_is_kept():
     assert batch.field_sources() or batch.kpis  # figures recorded with sources
 
 
+# --------------------------------------------------------------------------
+# KPI sheets: the label a sheet uses still lands on the sidebar metric
+# --------------------------------------------------------------------------
+
+
+def test_kpi_sheet_labels_map_to_metric_keys():
+    from brm.parsing import metric_key
+
+    assert metric_key("Gross Box Office") == "gbo"
+    assert metric_key("F&B") == "fnb"
+    assert metric_key("Total Footfall") == "footfall"
+    assert metric_key("Popcorn") is None
+
+
 def test_empty_upload_batch_is_a_clean_result():
     batch = run_uploads([])
     assert batch.warnings == [] and batch.unrecognised == []

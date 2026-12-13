@@ -25,6 +25,23 @@ def norm_text(text) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(text).lower()).strip()
 
 
+def metric_key(label) -> str | None:
+    """'Gross Box Office' -> 'gbo': the one spelling every reader agrees on."""
+    name = norm_text(label)
+    if not name:
+        return None
+    if name in PDF_LABELS:
+        return name
+    best = None
+    for key, aliases in PDF_LABELS.items():
+        for alias in aliases:
+            word = norm_text(alias)
+            if word and re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", name):
+                if best is None or len(word) > len(best[1]):
+                    best = (key, word)
+    return best[0] if best else None
+
+
 def find_col(columns, any_of, also=None, exclude=()):
     """First column whose normalised name contains one of `any_of`."""
     excluded = {c for c in exclude if c}

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from . import read_any
 from ..model import FileRead, ImportResult, Table
-from ..parsing import classify, to_num
+from ..parsing import classify, metric_key, to_num
 from .sheets import clean_frame
 
 VALUE_COLUMNS = {"value", "val", "amount", "figure", "current"}
@@ -25,8 +25,11 @@ def _kpi_figures(frame):
     figures = []
     for row, value in zip(frame.itertuples(index=False), numbers):
         label = str(row[0]).strip().lower()
-        if label and label not in ("nan", "none"):
-            figures.append((label, value))
+        if not label or label in ("nan", "none"):
+            continue
+        key = metric_key(row[0])
+        if key:
+            figures.append((key, value))
     return figures
 
 

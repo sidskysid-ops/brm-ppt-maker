@@ -591,7 +591,6 @@ def parse_pdf(payload: bytes, name: str, result: dict, warnings: list) -> list:
                 except ValueError:
                     pass
             break
-    result.setdefault("pdf_text", []).append((name, "\n".join(lines[:400])))
     if not found:
         warnings.append(f"{name}: read the text but found no labelled figures.")
     return found
@@ -1499,6 +1498,14 @@ def _reset_callback():
     st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1
 
 
+def _apply_figures_callback():
+    """Sidebar figures <- the metrics the uploads carried."""
+    known = {metric for metric, _label, _kind in METRICS}
+    for key, value in st.session_state.get("pending_figures", {}).items():
+        if key in known:
+            st.session_state[f"m_{key}"] = max(0.0, float(value))
+
+
 def sidebar():
     with st.sidebar:
         st.markdown('<div class="miraj-kicker">Miraj Cinemas · Indore</div>', unsafe_allow_html=True)
@@ -1712,6 +1719,13 @@ def main():
             if parsed.get("unrecognised"):
                 st.caption("Not recognised, so left out: " + ", ".join(parsed["unrecognised"]))
 
+    figure_values = {
+        key: value
+        for key, value in (parsed.get("figures") or {}).items()
+        if key in {metric for metric, _label, _kind in METRICS}
+    }
+    st.session_state["pending_figures"] = figure_values
+
     if parsed.get("field_sources"):
         with st.expander(f"Where each figure came from ({len(parsed['field_sources'])})", expanded=False):
             st.dataframe(pd.DataFrame(parsed["field_sources"]), hide_index=True)
@@ -1723,16 +1737,22 @@ def main():
                 pd.DataFrame(parsed["pdf_figures"], columns=["Metric", "Value", "Source"]),
                 hide_index=True,
             )
-            st.caption("Copy these into the sidebar — the PDF is not applied automatically.")
+            if figure_values:
+                st.button(
+                    f"Apply {len(figure_values)} figures to the deck",
+                    on_click=_apply_figures_callback,
+                    type="primary",
+                    width="stretch",
+                    help="Replaces the sidebar Figures for the metrics the upload carried.",
+                )
+            else:
+                st.caption("None of these match a sidebar metric, so nothing is applied.")
     if parsed.get("kpis"):
         with st.expander("KPI rows read from the upload", expanded=True):
             for source, frame in parsed["kpis"]:
                 st.caption(source)
                 st.dataframe(frame, hide_index=True)
-            st.caption("Enter these under Figures in the sidebar — they are not applied automatically.")
-    for name, text in parsed.get("pdf_text", []):
-        with st.expander(f"PDF text · {name}"):
-            st.text(text)
+            st.caption("Rows labelled with a sidebar metric (Footfall, ATP, GBO…) are applied by the button above.")
 
     st.markdown('<div class="miraj-section">Slide preview</div>', unsafe_allow_html=True)
     tabs = st.tabs(["KPIs", "Cafe items", "Movies", "VAS", "Language"])
