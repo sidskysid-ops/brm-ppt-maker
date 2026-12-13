@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+from decimal import Decimal, ROUND_HALF_UP
 
 import matplotlib
 
@@ -60,6 +61,38 @@ MONTHS = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 ]
+MONTHS_ABBR = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+LOCATION = "Indore"
+
+
+def _month_parts(month: str):
+    name, _, year = str(month).rpartition(" ")
+    try:
+        return MONTHS.index(name) + 1, int(year)
+    except (ValueError, IndexError):
+        return 11, 2026
+
+
+def period_label(month: str) -> str:
+    """November 2026 -> Nov’26."""
+    month_no, year = _month_parts(month)
+    return f"{MONTHS_ABBR[month_no - 1]}’{str(year)[-2:]}"
+
+
+def ly_label(month: str) -> str:
+    """November 2026 -> Nov’25."""
+    month_no, year = _month_parts(month)
+    return f"{MONTHS_ABBR[month_no - 1]}’{str(year - 1)[-2:]}"
+
+
+def ytd_label(month: str) -> str:
+    """November 2026 -> April’26 to Nov’26 (financial year starts in April)."""
+    month_no, year = _month_parts(month)
+    start = year if month_no >= 4 else year - 1
+    return f"April’{str(start)[-2:]} to {MONTHS_ABBR[month_no - 1]}’{str(year)[-2:]}"
 
 
 # --------------------------------------------------------------------------
@@ -124,15 +157,17 @@ def fmt_value(key, value) -> str:
 
 
 def fmt_growth(current, previous):
-    """Growth string and whether it is at least flat; None when unknown."""
+    """Whole-percent growth (ROUND_HALF_UP, spec) and whether it is at least flat."""
     try:
         current, previous = float(current), float(previous)
     except (TypeError, ValueError):
         return "—", None
     if previous <= 0:
         return "—", None
-    change = (current - previous) / previous * 100
-    return f"{change:+.1f}%", change >= 0
+    change = Decimal(str(round((current - previous) / previous * 100, 8))).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP
+    )
+    return f"{int(change):+d}%", change >= 0
 
 
 def to_num(series: pd.Series) -> pd.Series:
@@ -162,26 +197,40 @@ def build_sample_data(month: str) -> dict:
         "nbo": 4885317, "fnb": 3980080, "iph": 86, "asr": 6104,
         "tsr": 20.1, "apc": 138, "avt": 395,
     }
+    ytd = {
+        "footfall": 372400, "atp": 208, "sph": 88, "gbo": 78540000,
+        "nbo": 40850000, "fnb": 33120000, "iph": 88, "asr": 6300,
+        "tsr": 20.6, "apc": 141, "avt": 402,
+    }
+    ytd_lysp = {
+        "footfall": 348900, "atp": 197, "sph": 82, "gbo": 71260000,
+        "nbo": 36800000, "fnb": 29680000, "iph": 82, "asr": 5940,
+        "tsr": 19.4, "apc": 134, "avt": 386,
+    }
     cafe_rows = [
-        ("Popcorn Salted", 6120, 918000, 5890, 824600),
-        ("Cheese Popcorn", 4180, 710600, 3710, 594000),
-        ("Caramel Popcorn", 3920, 627200, 3650, 548000),
-        ("Nachos with Cheese", 3410, 511500, 2980, 418000),
-        ("Combo Family Feast", 2680, 643200, 2210, 497000),
-        ("Coca Cola 750ml", 5210, 468900, 4980, 423000),
-        ("Peri Peri Fries", 2940, 294000, 2410, 229000),
-        ("Water Bottle 1L", 4630, 138900, 4510, 135300),
-        ("Chicken Nuggets", 1880, 263200, 1620, 216000),
-        ("Cold Coffee", 1720, 189200, 1490, 156400),
-        ("Veg Burger", 1610, 209300, 1380, 172000),
-        ("Paneer Wrap", 1290, 180600, 1110, 149000),
-        ("Chocolate Brownie", 1140, 171000, 960, 137000),
-        ("Chicken Momos", 1060, 137800, 890, 111000),
-        ("Pepsi 750ml", 980, 88200, 1040, 88400),
+        ("Popcorn Salted", 6120, 918000, 5890, 824600, "FOOD"),
+        ("Cheese Popcorn", 4180, 710600, 3710, 594000, "FOOD"),
+        ("Caramel Popcorn", 3920, 627200, 3650, 548000, "FOOD"),
+        ("Nachos with Cheese", 3410, 511500, 2980, 418000, "FOOD"),
+        ("Combo Family Feast", 2680, 643200, 2210, 497000, "FOOD"),
+        ("Coca Cola 750ml", 5210, 468900, 4980, 423000, "RTD BEVERAGES"),
+        ("Peri Peri Fries", 2940, 294000, 2410, 229000, "FOOD"),
+        ("Water Bottle 1L", 4630, 138900, 4510, 135300, "RTD BEVERAGES"),
+        ("Chicken Nuggets", 1880, 263200, 1620, 216000, "FOOD"),
+        ("Cold Coffee", 1720, 189200, 1490, 156400, "RTD BEVERAGES"),
+        ("Veg Burger", 1610, 209300, 1380, 172000, "FOOD"),
+        ("Paneer Wrap", 1290, 180600, 1110, 149000, "FOOD"),
+        ("Chocolate Brownie", 1140, 171000, 960, 137000, "FOOD"),
+        ("Chicken Momos", 1060, 137800, 890, 111000, "FOOD"),
+        ("Pepsi 750ml", 980, 88200, 1040, 88400, "RTD BEVERAGES"),
     ]
     cafe = pd.DataFrame(
-        cafe_rows, columns=["Item", "Qty", "Sale", "LYSP Qty", "LYSP Sale"]
+        cafe_rows,
+        columns=["Item", "Qty", "Sale", "LYSP Qty", "LYSP Sale", "Category"],
     )
+    cafe_ytd = cafe.copy()
+    for column in ("Qty", "Sale", "LYSP Qty", "LYSP Sale"):
+        cafe_ytd[column] = (cafe_ytd[column] * 7.4).round(0).astype("int64")
 
     movie_rows = [
         ("Vishwaroopam III", 9840, 2341800, 8760),
@@ -200,6 +249,9 @@ def build_sample_data(month: str) -> dict:
     movies = pd.DataFrame(
         movie_rows, columns=["Movie", "Admits", "GBO", "LYSP Admits"]
     )
+    movies_ytd = movies.copy()
+    for column in ("Admits", "GBO", "LYSP Admits"):
+        movies_ytd[column] = (movies_ytd[column] * 7.4).round(0).astype("int64")
 
     vas_rows = [
         ("BMS", 14820, 3186300, 13210),
@@ -219,8 +271,12 @@ def build_sample_data(month: str) -> dict:
     return {
         "metrics": metrics,
         "lysp": lysp,
+        "ytd": ytd,
+        "ytd_lysp": ytd_lysp,
         "cafe": cafe,
+        "cafe_ytd": cafe_ytd,
         "movies": movies,
+        "movies_ytd": movies_ytd,
         "vas": vas,
         "languages": languages,
         "warnings": [],
@@ -288,6 +344,7 @@ def _to_cafe(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
     for label, column in (("Qty", qty), ("Sale", sale)):
         if column is None:
             warnings.append(f"Cafe sheet '{sheet}': no {label} column found — filled with 0.")
+    category = find_col(columns, ["category", "group", "dept", "department", "section"])
     out = pd.DataFrame(
         {
             "Item": df[item].astype(str).str.strip(),
@@ -297,10 +354,12 @@ def _to_cafe(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
             "LYSP Sale": to_num(df[ly_sale]) if ly_sale else 0,
         }
     )
+    if category is not None:
+        out["Category"] = df[category].astype(str).str.strip()
     out = out[~out["Item"].str.lower().isin(["", "nan", "none", "total"])]
     if ly_sale is None:
         warnings.append(f"Cafe sheet '{sheet}': LYSP Sale not found — variance shows —.")
-    return out.sort_values("Sale", ascending=False).head(10).reset_index(drop=True)
+    return out.sort_values("Qty", ascending=False).reset_index(drop=True)
 
 
 def _to_movies(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
@@ -859,7 +918,11 @@ def cover_slide(prs, month, metrics, be_footfall):
     add_text(slide, "MIRAJ CINEMAS", MARGIN, 1.05, 11.5, 1.1, 60, GOLD, bold=True)
     add_text(slide, "Indore", MARGIN, 2.18, 6, 0.5, 24, WHITE)
     add_rule(slide, MARGIN, 2.82, 3.2, GOLD, 2.0)
-    add_text(slide, f"BRM  ·  {month}", MARGIN, 3.0, 9, 0.4, 18, MUTED)
+    add_text(
+        slide,
+        f"BRM  ·  {period_label(month)}  ·  {LOCATION}",
+        MARGIN, 3.0, 9, 0.4, 18, MUTED,
+    )
 
     blocks = [
         ("Footfall", fmt_count(metrics.get("footfall", 0))),
@@ -896,78 +959,83 @@ def cover_slide(prs, month, metrics, be_footfall):
             14,
             MUTED,
         )
-    add_footer(slide, month, 1, 6)
+    add_footer(slide, month, 1, 12)
 
 
 def kpi_slide(prs, month, metrics, lysp):
     slide = add_slide(prs)
-    add_slide_title(slide, "02 · Performance", f"{month} vs LYSP")
+    add_slide_title(slide, f"04 · KPIs · {period_label(month)}",
+                    f"{period_label(month)} vs {ly_label(month)}")
 
-    keys = ["iph", "asr", "tsr", "apc", "avt", "footfall", "gbo", "fnb"]
-    rows = []
-    for key in keys:
+    keys = ["iph", "asr", "tsr", "apc", "avt"]
+    width = CONTENT_W / len(keys)
+    for index, key in enumerate(keys):
         growth_text, positive = fmt_growth(metrics.get(key, 0), lysp.get(key, 0))
-        color = GOLD if positive else MUTED
-        rows.append(
-            [
-                LABELS[key],
-                (fmt_value(key, metrics.get(key, 0)), WHITE, True),
-                (fmt_value(key, lysp.get(key, 0)), MUTED, False),
-                (growth_text, color if positive is not None else MUTED, True),
-            ]
-        )
-    add_table(
-        slide,
-        ["Metric", "This Month", "LYSP", "Growth"],
-        rows,
-        MARGIN,
-        1.72,
-        [3.6, 2.9, 2.9, CONTENT_W - 9.4],
-        aligns=[PP_ALIGN.LEFT, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT],
-        row_height=0.42,
-        size=13,
-    )
+        left = MARGIN + index * width
+        _stat_block(slide, left, 1.65, width - 0.3, LABELS[key],
+                    fmt_value(key, metrics.get(key, 0)), GOLD if positive else WHITE)
+        add_text(slide, f"vs {ly_label(month)}  {fmt_value(key, lysp.get(key, 0))}  ·  {growth_text}",
+                 left, 2.65, width - 0.3, 0.3, 11,
+                 GOLD if positive else MUTED)
+
+    add_rule(slide, MARGIN, 3.35, CONTENT_W, GOLD_DIM, 1.0)
+    headline = [
+        ("Footfall", fmt_count(metrics.get("footfall", 0))),
+        ("ATP", fmt_inr(metrics.get("atp", 0))),
+        ("SPH", fmt_inr(metrics.get("sph", 0))),
+        ("Gross Box Office", fmt_inr(metrics.get("gbo", 0))),
+        ("F&B Sale", fmt_inr(metrics.get("fnb", 0))),
+    ]
+    width = CONTENT_W / len(headline)
+    for index, (label, value) in enumerate(headline):
+        _stat_block(slide, MARGIN + index * width, 3.7, width - 0.3, label, value)
+
+    foot_growth, _ = fmt_growth(metrics.get("footfall", 0), lysp.get("footfall", 0))
+    atp_growth, _ = fmt_growth(metrics.get("atp", 0), lysp.get("atp", 0))
     add_text(
         slide,
-        "Growth is This Month against the same period last year. "
+        f"Footfall {foot_growth} and ATP {atp_growth} against {ly_label(month)}. "
         "Gold marks growth, grey marks a decline.",
         MARGIN,
-        5.6,
+        5.2,
         CONTENT_W,
-        0.3,
-        11,
+        0.5,
+        12,
         MUTED,
     )
-    add_footer(slide, month, 2, 6)
+    add_footer(slide, month, 4, 12)
 
 
-def cafe_slide(prs, month, cafe):
+def cafe_slide(prs, month, cafe, title="Top 10 Cafe Items", number=5, kicker=None):
     slide = add_slide(prs)
-    add_slide_title(slide, "03 · F&B", "Top 10 Cafe Items")
-    rows = []
+    add_slide_title(slide, kicker or f"{number:02d} · F&B", title)
+    ranked = cafe.sort_values("Qty", ascending=False, kind="stable")
+    total_sale = float(cafe["Sale"].sum()) if "Sale" in cafe else 0
     has_ly = "LYSP Sale" in cafe.columns and cafe["LYSP Sale"].sum() > 0
-    for index, item in enumerate(cafe.head(10).to_dict("records"), start=1):
+    rows = []
+    for index, item in enumerate(ranked.head(10).to_dict("records"), start=1):
         ly_sale = float(item.get("LYSP Sale") or 0)
         growth_text, positive = ("—", None)
         if has_ly and ly_sale > 0:
             growth_text, positive = fmt_growth(item["Sale"], ly_sale)
+        mix = float(item["Sale"]) / total_sale * 100 if total_sale else 0
         rows.append(
             [
                 f"{index:02d}",
                 item["Item"],
                 fmt_count(item["Qty"]),
                 fmt_inr(item["Sale"]),
-                fmt_inr(ly_sale) if has_ly else "—",
+                f"{mix:.1f}%",
                 (growth_text, GOLD if positive else MUTED, True),
             ]
         )
     add_table(
         slide,
-        ["#", "Item", "Qty", "Sale", "LYSP Sale", "Var %"],
+        ["#", "Item", "Qty", "Net Sales", "Mix %", "Var %"],
         rows,
         MARGIN,
         1.72,
-        [0.75, 4.35, 1.6, 2.05, 2.05, CONTENT_W - 10.8],
+        [0.75, 4.1, 1.6, 1.95, 1.35, CONTENT_W - 9.75],
         aligns=[
             PP_ALIGN.LEFT, PP_ALIGN.LEFT, PP_ALIGN.RIGHT,
             PP_ALIGN.RIGHT, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT,
@@ -975,15 +1043,16 @@ def cafe_slide(prs, month, cafe):
         row_height=0.42,
         size=12,
     )
-    add_footer(slide, month, 3, 6)
+    add_footer(slide, month, number, 12)
 
 
-def movies_slide(prs, month, movies):
+def movies_slide(prs, month, movies, title="Top 10 Movies", number=10, kicker=None):
     slide = add_slide(prs)
-    add_slide_title(slide, "04 · Content", "Top 10 Movies")
-    total = float(movies["GBO"].sum()) if "GBO" in movies else 0
+    add_slide_title(slide, kicker or f"{number:02d} · Content", title)
+    ranked = movies.sort_values("GBO", ascending=False, kind="stable")
+    total = float(ranked["GBO"].sum()) if "GBO" in ranked else 0
     rows = []
-    for index, row in enumerate(movies.head(10).itertuples(index=False), start=1):
+    for index, row in enumerate(ranked.head(10).itertuples(index=False), start=1):
         share = row.GBO / total * 100 if total else 0
         rows.append(
             [
@@ -996,7 +1065,7 @@ def movies_slide(prs, month, movies):
         )
     add_table(
         slide,
-        ["#", "Movie", "Admits", "GBO", "Share"],
+        ["#", "Movie", "Admits", "Gross Box Office", "Share"],
         rows,
         MARGIN,
         1.72,
@@ -1008,7 +1077,7 @@ def movies_slide(prs, month, movies):
         row_height=0.42,
         size=12,
     )
-    add_footer(slide, month, 4, 6)
+    add_footer(slide, month, number, 12)
 
 
 def vas_slide(prs, month, vas):
@@ -1017,7 +1086,7 @@ def vas_slide(prs, month, vas):
     # Room between the table and the footer rule: top, header, rule gap, stat block.
     capacity = max(int((SLIDE_H - 0.62 - 0.15 - 1.72 - 0.42 - 0.1 - 0.92) / 0.48), 1)
     shown = ranked.head(capacity)
-    kicker = "05 · Distribution"
+    kicker = "09 · Distribution"
     if len(shown) < len(ranked):
         kicker = f"{kicker} · top {len(shown)} of {len(ranked)}"
     add_slide_title(slide, kicker, "VAS Report")
@@ -1052,12 +1121,12 @@ def vas_slide(prs, month, vas):
     _stat_block(slide, MARGIN + 4.2, y, 3.6, "Total VAS Collection", fmt_inr(total_collection))
     if total_ly:
         _stat_block(slide, MARGIN + 8.4, y, 3.4, "LYSP Admits", fmt_count(total_ly))
-    add_footer(slide, month, 5, 6)
+    add_footer(slide, month, 9, 12)
 
 
 def language_slide(prs, month, languages, pie_png):
     slide = add_slide(prs)
-    add_slide_title(slide, "06 · Audience", "Language Wise Contribution")
+    add_slide_title(slide, "12 · Audience", "Language Wise Contribution")
     picture = slide.shapes.add_picture(
         io.BytesIO(pie_png), Inches(MARGIN), Inches(1.52), width=Inches(7.4)
     )
@@ -1089,37 +1158,148 @@ def language_slide(prs, month, languages, pie_png):
         size=11,
         header_size=10,
     )
-    add_footer(slide, month, 6, 6)
+    add_footer(slide, month, 12, 12)
 
 
-def build_deck(month, metrics, lysp, data, be_footfall) -> bytes:
+def _movement_summary(actual, ly):
+    bits = []
+    for key in ("footfall", "gbo", "fnb", "atp"):
+        text, _positive = fmt_growth(actual.get(key, 0), ly.get(key, 0))
+        if text != "—":
+            bits.append(f"{LABELS[key]} {text}")
+    if not bits:
+        return ""
+    return "Growth vs LYSP — " + " · ".join(bits)
+
+
+def _has_figures(values):
+    return any(float(value or 0) for value in values.values())
+
+
+def financial_slide(prs, month, number, kicker, title, actual, ly, ly_name):
+    slide = add_slide(prs)
+    add_slide_title(slide, kicker, title)
+
+    if not (_has_figures(actual) and _has_figures(ly)):
+        add_text(
+            slide,
+            "NA — cumulative figures not entered.\n"
+            "Fill the YTD section in the sidebar or upload the cumulative report.",
+            MARGIN,
+            2.1,
+            CONTENT_W - 2,
+            1.2,
+            15,
+            MUTED,
+            line_spacing=1.35,
+        )
+        add_footer(slide, month, number, 12)
+        return
+
+    rows = []
+    for key, label, _kind in METRICS:
+        growth_text, positive = fmt_growth(actual.get(key, 0), ly.get(key, 0))
+        rows.append(
+            [
+                label,
+                (fmt_value(key, actual.get(key, 0)), WHITE, True),
+                (fmt_value(key, ly.get(key, 0)), MUTED, False),
+                (growth_text, GOLD if positive else MUTED, True),
+            ]
+        )
+    add_table(
+        slide,
+        ["Metric", "Actual", ly_name, "Growth"],
+        rows,
+        MARGIN,
+        1.6,
+        [4.2, 2.6, 2.6, CONTENT_W - 9.4],
+        aligns=[PP_ALIGN.LEFT, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT],
+        row_height=0.36,
+        size=12,
+        header_size=11,
+    )
+    summary = _movement_summary(actual, ly)
+    if summary:
+        add_text(slide, summary, MARGIN, 6.0, CONTENT_W, 0.4, 12, GOLD, bold=True)
+    add_footer(slide, month, number, 12)
+
+
+def build_deck(month, metrics, lysp, data, be_footfall, ytd=None, ytd_lysp=None) -> bytes:
     prs = new_deck()
     cafe = data.get("cafe")
+    cafe_ytd = data.get("cafe_ytd")
     movies = data.get("movies")
+    movies_ytd = data.get("movies_ytd")
     vas = data.get("vas")
     languages = data.get("languages")
+    ytd = ytd if ytd else data.get("ytd", {})
+    ytd_lysp = ytd_lysp if ytd_lysp else data.get("ytd_lysp", {})
 
     cover_slide(prs, month, metrics, be_footfall)
+
+    financial_slide(
+        prs, month, 2, "02 · Period",
+        f"{period_label(month)} VS {ly_label(month)}",
+        metrics, lysp, ly_label(month),
+    )
+    financial_slide(
+        prs, month, 3, "03 · YTD",
+        f"{ytd_label(month)} VS LYSP",
+        ytd or {}, ytd_lysp or {}, "YTD LYSP",
+    )
     kpi_slide(prs, month, metrics, lysp)
 
     if cafe is not None and not cafe.empty:
-        cafe_slide(prs, month, cafe)
+        cafe_slide(prs, month, cafe, f"Top 10 Cafe Items · {period_label(month)}", 5)
     else:
-        _placeholder_slide(prs, month, "03 · F&B", "Top 10 Cafe Items", 3)
-    if movies is not None and not movies.empty:
-        movies_slide(prs, month, movies)
+        _placeholder_slide(prs, month, "05 · F&B", f"Top 10 Cafe Items · {period_label(month)}", 5)
+    if cafe_ytd is not None and not cafe_ytd.empty:
+        cafe_slide(prs, month, cafe_ytd, "Top 10 Cafe Items · YTD", 6, "06 · F&B · YTD")
     else:
-        _placeholder_slide(prs, month, "04 · Content", "Top 10 Movies", 4)
+        _placeholder_slide(prs, month, "06 · F&B · YTD", "Top 10 Cafe Items · YTD", 6,
+                           "NA — upload the cumulative cafe report to fill this table.")
+
+    if cafe is not None and not cafe.empty and "Category" in cafe.columns:
+        rtd = cafe[cafe["Category"].str.upper().str.contains("RTD|BEVERAGE", na=False)]
+    else:
+        rtd = None
+    if rtd is not None and not rtd.empty:
+        cafe_slide(prs, month, rtd, f"Top 10 MRP Items · {period_label(month)}", 7, "07 · MRP")
+    else:
+        _placeholder_slide(prs, month, "07 · MRP", f"Top 10 MRP Items · {period_label(month)}", 7,
+                           "No RTD beverage rows found — add a Category column to the cafe sheet.")
+    if cafe_ytd is not None and not cafe_ytd.empty and "Category" in cafe_ytd.columns:
+        rtd_ytd = cafe_ytd[cafe_ytd["Category"].str.upper().str.contains("RTD|BEVERAGE", na=False)]
+    else:
+        rtd_ytd = None
+    if rtd_ytd is not None and not rtd_ytd.empty:
+        cafe_slide(prs, month, rtd_ytd, "Top 10 MRP Items · YTD", 8, "08 · MRP · YTD")
+    else:
+        _placeholder_slide(prs, month, "08 · MRP · YTD", "Top 10 MRP Items · YTD", 8,
+                           "NA — upload the cumulative cafe report with a Category column.")
+
     if vas is not None and not vas.empty:
         vas_slide(prs, month, vas)
     else:
-        _placeholder_slide(prs, month, "05 · Distribution", "VAS Report", 5)
+        _placeholder_slide(prs, month, "09 · Distribution", "VAS Report", 9)
+
+    if movies is not None and not movies.empty:
+        movies_slide(prs, month, movies, f"Top 10 Movies · {period_label(month)}", 10)
+    else:
+        _placeholder_slide(prs, month, "10 · Content", f"Top 10 Movies · {period_label(month)}", 10)
+    if movies_ytd is not None and not movies_ytd.empty:
+        movies_slide(prs, month, movies_ytd, "Top 10 Movies · YTD", 11, "11 · Content · YTD")
+    else:
+        _placeholder_slide(prs, month, "11 · Content · YTD", "Top 10 Movies · YTD", 11,
+                           "NA — upload the cumulative movie report to fill this table.")
+
     if languages is not None and not languages.empty:
         fig, png = make_pie(languages["Language"].tolist(), languages["Admits"].tolist())
         plt.close(fig)
         language_slide(prs, month, languages, png)
     else:
-        _placeholder_slide(prs, month, "06 · Audience", "Language Wise Contribution", 6)
+        _placeholder_slide(prs, month, "12 · Audience", "Language Wise Contribution", 12)
 
     buffer = io.BytesIO()
     prs.save(buffer)
@@ -1127,12 +1307,13 @@ def build_deck(month, metrics, lysp, data, be_footfall) -> bytes:
     return buffer.getvalue()
 
 
-def _placeholder_slide(prs, month, kicker, title, number):
+def _placeholder_slide(prs, month, kicker, title, number, message=None):
     slide = add_slide(prs)
     add_slide_title(slide, kicker, title)
     add_text(
         slide,
-        "No data uploaded for this slide.\n"
+        message
+        or "No data uploaded for this slide.\n"
         "Add a sheet with the matching columns (Item / Qty / Sale, Movie / Admits / GBO, "
         "Platform / Admits / Collection, Language / Admits) or press Use sample data.",
         MARGIN,
@@ -1143,7 +1324,7 @@ def _placeholder_slide(prs, month, kicker, title, number):
         MUTED,
         line_spacing=1.35,
     )
-    add_footer(slide, month, number, 6)
+    add_footer(slide, month, number, 12)
 
 
 # --------------------------------------------------------------------------
@@ -1230,6 +1411,10 @@ def _load_sample_callback():
         st.session_state[f"m_{key}"] = float(value)
     for key, value in sample["lysp"].items():
         st.session_state[f"ly_{key}"] = float(value)
+    for key, value in sample["ytd"].items():
+        st.session_state[f"ytd_{key}"] = float(value)
+    for key, value in sample["ytd_lysp"].items():
+        st.session_state[f"yly_{key}"] = float(value)
     st.session_state["sample_on"] = True
     st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1
 
@@ -1238,6 +1423,8 @@ def _reset_callback():
     for key, _label, _kind in METRICS:
         st.session_state[f"m_{key}"] = 0.0
         st.session_state[f"ly_{key}"] = 0.0
+        st.session_state[f"ytd_{key}"] = 0.0
+        st.session_state[f"yly_{key}"] = 0.0
     st.session_state["sample_on"] = False
     st.session_state["upload_round"] = st.session_state.get("upload_round", 0) + 1
 
@@ -1271,6 +1458,27 @@ def sidebar():
                     step=step,
                     format="%.1f" if kind == "pct" else "%.0f",
                     key=f"ly_{key}",
+                )
+
+        with st.expander("YTD — April to month"):
+            st.caption("Cumulative figures for the financial year. Leave at 0 to show NA on the YTD slides.")
+            for key, label, kind in METRICS:
+                step = 0.1 if kind == "pct" else 1.0
+                st.number_input(
+                    f"YTD {label}",
+                    min_value=0.0,
+                    step=step,
+                    format="%.1f" if kind == "pct" else "%.0f",
+                    key=f"ytd_{key}",
+                )
+            for key, label, kind in METRICS:
+                step = 0.1 if kind == "pct" else 1.0
+                st.number_input(
+                    f"YTD LYSP {label}",
+                    min_value=0.0,
+                    step=step,
+                    format="%.1f" if kind == "pct" else "%.0f",
+                    key=f"yly_{key}",
                 )
 
         with st.expander("Break Even"):
@@ -1307,6 +1515,14 @@ def collect_metrics():
 
 def collect_lysp():
     return {key: float(st.session_state.get(f"ly_{key}", 0) or 0) for key, _, _ in METRICS}
+
+
+def collect_ytd():
+    return {key: float(st.session_state.get(f"ytd_{key}", 0) or 0) for key, _, _ in METRICS}
+
+
+def collect_ytd_lysp():
+    return {key: float(st.session_state.get(f"yly_{key}", 0) or 0) for key, _, _ in METRICS}
 
 
 def card(label, value, note=""):
@@ -1347,6 +1563,8 @@ def main():
     month = st.session_state["month"]
     metrics = collect_metrics()
     lysp = collect_lysp()
+    ytd = collect_ytd()
+    ytd_lysp = collect_ytd_lysp()
     uploaded = list(st.session_state.get(f"upload_{st.session_state.get('upload_round', 0)}") or [])
     if uploaded:
         payloads = tuple((f.name, f.getvalue()) for f in uploaded)
@@ -1489,10 +1707,11 @@ def main():
         else:
             st.caption("No language data. Upload a sheet with Language / Admits columns.")
 
-    deck_bytes = build_deck(month, metrics, lysp, data, be)
+    deck_bytes = build_deck(month, metrics, lysp, data, be, ytd, ytd_lysp)
 
     st.markdown('<div class="miraj-section">Download</div>', unsafe_allow_html=True)
-    filename = f"BRM_{month.replace(' ', '_')}.pptx"
+    month_no, year = _month_parts(month)
+    filename = f"BRM_{MONTHS[month_no - 1]}_{year}_{LOCATION}.pptx"
     st.download_button(
         f"Download {filename}",
         data=deck_bytes,
@@ -1501,8 +1720,8 @@ def main():
         type="primary",
     )
     st.caption(
-        "6 slides · 13.33 × 7.5 in widescreen · black and gold · "
-        "opens in PowerPoint, Keynote and Google Slides."
+        f"12 slides · {period_label(month)} vs {ly_label(month)} and {ytd_label(month)} (YTD) · "
+        "13.33 × 7.5 in widescreen · black and gold · opens in PowerPoint, Keynote and Google Slides."
     )
 
 

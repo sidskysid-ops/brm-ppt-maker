@@ -177,9 +177,9 @@ def test_fmt_value_follows_the_metric_kind(key, value, expected):
 @pytest.mark.parametrize(
     "current,previous,expected",
     [
-        (110, 100, ("+10.0%", True)),
-        (90, 100, ("-10.0%", False)),
-        (100, 100, ("+0.0%", True)),
+        (110, 100, ("+10%", True)),
+        (90, 100, ("-10%", False)),
+        (100, 100, ("+0%", True)),
         (100, 0, ("—", None)),
         (100, None, ("—", None)),
         ("abc", 5, ("—", None)),
@@ -319,8 +319,8 @@ def test_cafe_sheet_with_lysp_sale_but_no_lysp_qty_still_shows_variance():
     result = app.parse_uploads((("cafe.xlsx", payload),))
 
     deck = deck_for({"cafe": result["cafe"]})
-    rows = table_on_slide(deck, 3)
-    assert rows[1][5] == "+10.0%"
+    rows = table_on_slide(deck, 5)
+    assert rows[1][5] == "+10%"
     assert not any("LYSP columns not found" in warning for warning in result["warnings"])
 
 
@@ -437,11 +437,11 @@ def test_pdf_with_text_but_no_labelled_figures_is_reported():
 # --------------------------------------------------------------------------
 
 
-def test_sample_deck_has_six_widescreen_slides_with_every_shape_on_canvas():
+def test_sample_deck_has_twelve_widescreen_slides_with_every_shape_on_canvas():
     deck = sample_deck()
     prs = opened(deck)
 
-    assert len(prs.slides) == 6
+    assert len(prs.slides) == 12
     assert prs.slide_width == int(app.SLIDE_W * EMU)
     assert prs.slide_height == int(app.SLIDE_H * EMU)
     assert shapes_off_slide(deck) == []
@@ -452,54 +452,82 @@ def test_cover_slide_carries_month_figures_and_break_even():
 
     assert "MIRAJ CINEMAS" in text
     assert "Indore" in text
-    assert "BRM  ·  November 2026" in text
+    assert "BRM  ·  Nov’26  ·  Indore" in text
     assert "48,120" in text  # footfall
     assert "₹1,03,45,800" in text  # gross box office
     assert "Break Even: 43,706 footfall" in text
 
 
-def test_kpi_slide_compares_eight_metrics_against_lysp():
-    rows = table_on_slide(sample_deck(), 2)
-
-    assert rows[0] == ["Metric", "This Month", "LYSP", "Growth"]
-    assert len(rows) == 9  # header + 8 metrics
-    metric_names = [row[0] for row in rows[1:]]
-    assert metric_names == [
-        "IPH", "ASR", "TSR", "APC", "AVT", "Footfall", "Gross Box Office", "F&B Sale",
-    ]
-    footfall_row = rows[6]
-    assert footfall_row[1] == "48,120" and footfall_row[2] == "46,280"
-    assert footfall_row[3] == "+4.0%"
-
-
-def test_cafe_and_movie_slides_hold_ten_ranked_rows():
+def test_financial_slides_carry_period_and_ytd_tables_against_lysp():
     deck = sample_deck()
 
-    cafe = table_on_slide(deck, 3)
-    assert cafe[0] == ["#", "Item", "Qty", "Sale", "LYSP Sale", "Var %"]
+    period = table_on_slide(deck, 2)
+    assert period[0] == ["Metric", "Actual", "Nov’25", "Growth"]
+    assert len(period) == 12  # header + 11 metrics
+    assert period[1][0] == "Footfall"
+    assert period[1][1] == "48,120" and period[1][2] == "46,280"
+    assert period[1][3] == "+4%"
+    assert "Nov’26 VS Nov’25" in slide_text(deck, 2)
+
+    ytd = table_on_slide(deck, 3)
+    assert ytd[0] == ["Metric", "Actual", "YTD LYSP", "Growth"]
+    assert ytd[1][1] == "3,72,400" and ytd[1][3] == "+7%"
+    assert "April’26 to Nov’26 VS LYSP" in slide_text(deck, 3)
+
+
+def test_ytd_financial_slide_shows_na_when_no_figures_are_entered():
+    deck = deck_for({"cafe": pd.DataFrame({"Item": ["Popcorn"], "Qty": [1], "Sale": [10]})})
+    text = slide_text(deck, 3)
+
+    assert "NA — cumulative figures not entered." in text
+
+
+def test_kpi_slide_compares_the_five_kpis_against_lysp():
+    text = slide_text(sample_deck(), 4)
+
+    for label in ("IPH", "ASR", "TSR", "APC", "AVT"):
+        assert label in text
+    assert "Nov’25" in text
+    assert "48,120" in text  # footfall still on the KPI slide
+    assert "₹1,03,45,800" in text  # gross box office
+
+
+def test_cafe_mrp_and_movie_slides_hold_ten_ranked_rows():
+    deck = sample_deck()
+
+    cafe = table_on_slide(deck, 5)
+    assert cafe[0] == ["#", "Item", "Qty", "Net Sales", "Mix %", "Var %"]
     assert len(cafe) == 11
     assert cafe[1][0] == "01" and cafe[1][1] == "Popcorn Salted"
+    assert cafe[1][2] == "6,120"  # ranked by Qty, not sale
 
-    movies = table_on_slide(deck, 4)
-    assert movies[0] == ["#", "Movie", "Admits", "GBO", "Share"]
+    mrp = table_on_slide(deck, 7)
+    assert mrp[0] == cafe[0]
+    assert [row[1] for row in mrp[1:]] == [
+        "Coca Cola 750ml", "Water Bottle 1L", "Cold Coffee", "Pepsi 750ml",
+    ]
+
+    movies = table_on_slide(deck, 10)
+    assert movies[0] == ["#", "Movie", "Admits", "Gross Box Office", "Share"]
     assert len(movies) == 11
 
 
 def test_vas_slide_lists_the_four_platforms_with_totals():
     deck = sample_deck()
-    rows = table_on_slide(deck, 5)
+    rows = table_on_slide(deck, 9)
 
     assert [row[0] for row in rows[1:]] == ["BMS", "District", "PopeXpress", "Zomato"]
     assert rows[1][1] == "14,820"
     assert "₹31,86,300" in rows[1][2]
-    assert "31,640" in slide_text(deck, 5)  # total VAS admits
+    assert "31,640" in slide_text(deck, 9)  # total VAS admits
 
 
 def test_language_slide_has_a_donut_picture_and_a_table():
-    slide = opened(sample_deck()).slides[5]
+    deck = sample_deck()
+    slide = opened(deck).slides[11]
 
     assert any(shape.shape_type == 13 for shape in slide.shapes)  # PICTURE
-    rows = table_on_slide(sample_deck(), 6)
+    rows = table_on_slide(deck, 12)
     assert rows[0] == ["Language", "Admits", "Share"]
     assert rows[1][0] == "Hindi" and rows[1][2] == "54.3%"
 
@@ -507,9 +535,14 @@ def test_language_slide_has_a_donut_picture_and_a_table():
 def test_deck_without_uploads_fills_every_section_with_a_placeholder():
     deck = deck_for({})
 
-    assert len(opened(deck).slides) == 6
-    for slide_number in (3, 4, 5, 6):
-        assert "No data uploaded for this slide." in slide_text(deck, slide_number)
+    assert len(opened(deck).slides) == 12
+    for slide_number in (5, 6, 7, 8, 9, 10, 11, 12):
+        text = slide_text(deck, slide_number)
+        assert (
+            "No data uploaded for this slide." in text
+            or "NA —" in text
+            or "No RTD beverage rows found" in text
+        )
     assert shapes_off_slide(deck) == []
 
 
@@ -526,7 +559,7 @@ def test_vas_slide_keeps_every_shape_on_canvas_for_a_twelve_platform_upload():
 
     assert shapes_off_slide(deck) == []
     # Totals must still cover all twelve platforms, not just the rows shown.
-    assert f"{sum(100 + index for index in range(12)):,}" in slide_text(deck, 5)
+    assert f"{sum(100 + index for index in range(12)):,}" in slide_text(deck, 9)
 
 
 def test_language_slide_survives_a_month_with_zero_admits():
@@ -535,7 +568,7 @@ def test_language_slide_survives_a_month_with_zero_admits():
     )
     deck = deck_for({"languages": languages})
 
-    assert len(opened(deck).slides) == 6
+    assert len(opened(deck).slides) == 12
 
     figure, png = app.make_pie(["Hindi", "English"], [0, 0])
     plt.close(figure)
@@ -561,13 +594,13 @@ def test_app_end_to_end_sample_data_and_month_switch():
     assert not at.exception
     assert [button.label for button in at.button] == ["Use sample data", "Reset figures"]
     assert [d.proto.label for d in at.get("download_button")] == [
-        "Download BRM_November_2026.pptx"
+        "Download BRM_November_2026_Indore.pptx"
     ]
 
     at.selectbox[0].set_value("December 2026").run()
     assert not at.exception
     assert [d.proto.label for d in at.get("download_button")] == [
-        "Download BRM_December_2026.pptx"
+        "Download BRM_December_2026_Indore.pptx"
     ]
 
     next(button for button in at.button if button.label == "Use sample data").click().run()
