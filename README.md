@@ -60,10 +60,21 @@ extra sheets are listed as "not recognised" instead of being guessed at.
 - Money can be typed as text (`₹1,03,45,800`, `1,03,45,800`); it is cleaned on import.
 - A title row above the header is handled — the first three rows are tried as the header.
 - A missing column is filled with 0 and named in **Data checks**; nothing is invented.
-- CSV files work the same way as a one-sheet Excel file.
-- PDFs are read with PyPDF2. Labelled figures (Footfall, ATP, GBO …) are listed in an
+- CSV/TSV/TXT files work the same way as a one-sheet Excel file (encodings and
+  delimiters are sniffed).
+- **PowerPoint (.pptx) uploads are read back**: table shapes and "Footfall 184500"
+  style text frames become data, the same way as a workbook.
+- Old `.xls` files need `xlrd` installed; the app says so clearly if it is missing.
+- Files are recognised by their content, not just the extension - a text file renamed
+  to `.xlsx` is reported as corrupt instead of crashing.
+- PDFs are read with pypdf (PyPDF2 fallback). Labelled figures (Footfall, ATP, GBO …) are listed in an
   expander so they can be typed into the sidebar — they are never applied automatically.
-  A scanned PDF has no selectable text and is reported as such.
+  A scanned PDF has no selectable text and is reported as such, with no numbers read.
+- Several files can be uploaded at once; everything is merged into one model.
+  When two files carry the same figure, the later upload wins - see
+  **Where each figure came from**. **What was read from each upload** lists every
+  file (format, what was read, used or not), and anything not recognised is
+  reported and left out rather than guessed at.
 
 ## Files
 

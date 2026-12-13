@@ -91,9 +91,28 @@ def cafe_sheets():
     }
 
 
-def read_tables(payloads):
-    batch = run_uploads(payloads)
-    return batch
+def flattened(frame: pd.DataFrame) -> list:
+    """Compare on values, not on how each format spelled the number."""
+    rows = []
+    for row in frame.itertuples(index=False):
+        cells = []
+        for cell in row:
+            text = str(cell).replace(",", "").replace("\u20b9", "").strip()
+            try:
+                cells.append(round(float(text), 4))
+            except ValueError:
+                cells.append(text)
+        rows.append(tuple(cells))
+    return sorted(rows, key=str)
+
+
+def cafe_from(name: str, payload: bytes) -> list:
+    """One file through the real pipeline: classify, clean, then compare."""
+    batch = run_uploads([(name, payload)])
+    assert not batch.unrecognised, batch.unrecognised
+    table = batch.series.get("cafe")
+    assert table is not None, f"{name}: no cafe table was recognised"
+    return flattened(table.frame)
 
 
 # --------------------------------------------------------------------------
