@@ -397,6 +397,67 @@ def test_csv_upload_parses_like_a_one_sheet_workbook():
     assert list(result["cafe"]["Sale"]) == [1000]
 
 
+def test_particulars_summary_sheet_is_kpi_not_cafe():
+    """A Particulars/November sheet must land in KPIs, not be read as a cafe table."""
+    payload = workbook(
+        {
+            "Summary": pd.DataFrame(
+                {
+                    "Particulars": ["Footfall", "ATP", "Gross Box Office", "F&B Sale"],
+                    "November": [48120, 215, 10345800, 4427040],
+                    "October": [45980, 213, 9795700, 4188600],
+                }
+            ),
+            "Cafe": pd.DataFrame(
+                {"Item": ["Popcorn", "Coke"], "Qty": [6120, 5210], "Sale": [918000, 468900]}
+            ),
+        }
+    )
+    result = app.parse_uploads((("monthly.xlsx", payload),))
+
+    assert [name for name, _frame in result["kpis"]] == ["monthly.xlsx · Summary"]
+    assert result["sources"]["cafe"] == "monthly.xlsx · Cafe"
+    assert list(result["cafe"]["Item"]) == ["Popcorn", "Coke"]
+
+
+def test_bare_total_sheet_loses_to_the_sheet_with_real_rows():
+    """A Total-only sheet must not win the 'which cafe sheet to keep' contest."""
+    payload = workbook(
+        {
+            "Cafe Summary": pd.DataFrame({"Item": ["Total"], "Qty": [22787], "Sale": [2278700]}),
+            "Cafe": pd.DataFrame(
+                {"Item": ["Popcorn", "Coke", "Nachos"], "Qty": [6120, 5210, 3410],
+                 "Sale": [918000, 468900, 511500]}
+            ),
+        }
+    )
+    result = app.parse_uploads((("wb.xlsx", payload),))
+
+    assert result["sources"]["cafe"] == "wb.xlsx · Cafe"
+    assert len(result["cafe"]) == 3
+    assert not any("no rows after cleaning" in w and "Cafe'" in w for w in result["warnings"])
+
+
+def test_indian_comma_numbers_and_total_rows_parse_clean():
+    """₹9,18,000 style strings and a trailing Total row must not corrupt the table."""
+    result = app.parse_uploads(
+        (
+            (
+                "cafe.csv",
+                b"Item Name,Quantity Sold,Net Amount,Category\n"
+                b"Popcorn Salted,\"6,120\",\"9,18,000\",FOOD\n"
+                b"Coca Cola 750ml,\"5,210\",\"4,68,900\",RTD BEVERAGES\n"
+                b"Total,,\"22,87,600\",\n",
+            ),
+        )
+    )
+
+    cafe = result["cafe"]
+    assert list(cafe["Qty"]) == [6120, 5210]
+    assert list(cafe["Sale"]) == [918000, 468900]
+    assert list(cafe["Category"]) == ["FOOD", "RTD BEVERAGES"]
+
+
 def test_corrupt_workbook_is_reported_not_raised():
     result = app.parse_uploads((("broken.xlsx", b"not a zip"),))
 

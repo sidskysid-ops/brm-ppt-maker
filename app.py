@@ -310,6 +310,10 @@ def find_col(columns, any_of, also=None, exclude=()):
 
 def classify(df: pd.DataFrame):
     columns = list(df.columns)
+    # A Particulars/Value sheet (one row per metric) is KPI data even though
+    # its header contains "Item" inside "Particulars".
+    if find_col(columns, ["metric", "kpi", "parameter", "particular"]):
+        return "kpis"
     if find_col(columns, ["language", "lang"]):
         return "languages"
     if find_col(columns, ["platform", "aggregator", "vas", "bms", "zomato", "popexpress", "popex"]):
@@ -318,8 +322,6 @@ def classify(df: pd.DataFrame):
         return "movies"
     if find_col(columns, ["item", "product", "menu", "sku", "particular", "description"]):
         return "cafe"
-    if find_col(columns, ["metric", "kpi", "parameter"]):
-        return "kpis"
     return None
 
 
@@ -356,7 +358,9 @@ def _to_cafe(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
     )
     if category is not None:
         out["Category"] = df[category].astype(str).str.strip()
-    out = out[~out["Item"].str.lower().isin(["", "nan", "none", "total"])]
+    out = out[~out["Item"].astype(str).str.strip().str.lower().isin(["", "nan", "none", "total", "grand total", "total:"])]
+    if out.empty:
+        return out
     if ly_sale is None:
         warnings.append(f"Cafe sheet '{sheet}': LYSP Sale not found — variance shows —.")
     return out.sort_values("Qty", ascending=False).reset_index(drop=True)
@@ -389,7 +393,9 @@ def _to_movies(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
             "LYSP Admits": to_num(df[ly_admits]) if ly_admits else 0,
         }
     )
-    out = out[~out["Movie"].str.lower().isin(["", "nan", "none", "total"])]
+    out = out[~out["Movie"].astype(str).str.strip().str.lower().isin(["", "nan", "none", "total", "grand total", "total:"])]
+    if out.empty:
+        return out
     return out.sort_values("GBO", ascending=False).head(10).reset_index(drop=True)
 
 
@@ -426,7 +432,9 @@ def _to_vas(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
             "LY Admits": to_num(df[ly_admits]) if ly_admits else 0,
         }
     )
-    out = out[~out["Platform"].str.lower().isin(["", "nan", "none", "total"])]
+    out = out[~out["Platform"].astype(str).str.strip().str.lower().isin(["", "nan", "none", "total", "grand total", "total:"])]
+    if out.empty:
+        return out
     return out.reset_index(drop=True)
 
 
@@ -450,7 +458,9 @@ def _to_languages(df: pd.DataFrame, sheet: str, warnings: list) -> pd.DataFrame:
     out = pd.DataFrame(
         {"Language": df[language].astype(str).str.strip(), "Admits": to_num(df[admits])}
     )
-    out = out[~out["Language"].str.lower().isin(["", "nan", "none", "total"])]
+    out = out[~out["Language"].astype(str).str.strip().str.lower().isin(["", "nan", "none", "total", "grand total", "total:"])]
+    if out.empty:
+        return out
     out = out.groupby("Language", as_index=False)["Admits"].sum()
     out = out.sort_values("Admits", ascending=False).reset_index(drop=True)
     total = out["Admits"].sum()
@@ -509,12 +519,19 @@ def parse_spreadsheet(payload: bytes, name: str, result: dict, warnings: list):
         if frame.empty:
             warnings.append(f"{name} · sheet '{sheet_name}': no rows after cleaning.")
             continue
-        if kind in result and isinstance(result[kind], pd.DataFrame):
+        previous = result.get(kind)
+        if isinstance(previous, pd.DataFrame) and not previous.empty:
+            # Keep the sheet with more information; a bare Total row loses to real rows.
+            if len(frame) <= len(previous):
+                warnings.append(
+                    f"{name} · sheet '{sheet_name}': also looks like {kind} data — "
+                    f"keeping '{result.get('sources', {}).get(kind)}' instead."
+                )
+                continue
             warnings.append(
-                f"{name} · sheet '{sheet_name}': also looks like {kind} data — "
-                f"keeping '{result.get('sources', {}).get(kind)}' instead."
+                f"{name} · sheet '{sheet_name}': has more {kind} rows than "
+                f"'{result.get('sources', {}).get(kind)}' — using this one instead."
             )
-            continue
         result[kind] = frame
         result.setdefault("sources", {})[kind] = f"{name} · {sheet_name}"
     if not found_any and sheets:
@@ -1623,6 +1640,12 @@ def main():
                 hide_index=True,
             )
             st.caption("Copy these into the sidebar — the PDF is not applied automatically.")
+    if parsed.get("kpis"):
+        with st.expander("KPI rows read from the upload", expanded=True):
+            for source, frame in parsed["kpis"]:
+                st.caption(source)
+                st.dataframe(frame, hide_index=True)
+            st.caption("Enter these under Figures in the sidebar — they are not applied automatically.")
     for name, text in parsed.get("pdf_text", []):
         with st.expander(f"PDF text · {name}"):
             st.text(text)
