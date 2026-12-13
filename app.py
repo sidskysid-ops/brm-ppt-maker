@@ -630,6 +630,59 @@ def parse_uploads(payloads: tuple) -> dict:
 
 
 # --------------------------------------------------------------------------
+# Full-format upload layer (brm.importers)
+# --------------------------------------------------------------------------
+
+UPLOAD_TYPES = ["xlsx", "xlsm", "xls", "csv", "tsv", "txt", "pdf", "pptx"]
+
+
+def _kpi_frame(figures: list) -> pd.DataFrame:
+    """[(metric_key, value)] -> a Metric / Value table for the review panel."""
+    return pd.DataFrame(
+        [{"Metric": LABELS.get(key, key), "Value": value} for key, value in figures]
+    )
+
+
+@st.cache_data(show_spinner=False)
+def parse_reports(payloads: tuple) -> dict:
+    """Every supported format through brm.importers, in one result.
+
+    Returns the dict shape the deck builder already uses (cafe/movies/vas/
+    languages/sources/warnings) and adds what the upload cards need: files,
+    unrecognised and field_sources. Nothing is invented: a field that no file
+    carried simply stays out of the result.
+    """
+    from brm.importers.pipeline import run_uploads
+
+    batch = run_uploads(list(payloads))
+    result: dict = {
+        "warnings": list(batch.warnings),
+        "sources": dict(batch.provenance),
+        "files": list(batch.files),
+        "unrecognised": list(batch.unrecognised),
+        "field_sources": batch.field_sources(),
+        "figures": dict(batch.figures.values),
+    }
+    for source, _kind, figures in batch.kpis:
+        result.setdefault("kpis", []).append((source, _kpi_frame(figures)))
+    for key, value in batch.figures.values.items():
+        result.setdefault("pdf_figures", []).append(
+            (LABELS.get(key, key), value, batch.figures.sources.get(key, ""))
+        )
+    for kind, table in batch.series.items():
+        if kind not in BUILDERS:
+            result[kind] = table.frame
+            continue
+        frame = BUILDERS[kind](table.frame, table.name, result["warnings"])
+        if frame.empty:
+            result["warnings"].append(f"{table.source}: no rows after cleaning.")
+            continue
+        result[kind] = frame
+        result.setdefault("sources", {})[kind] = table.source
+    return result
+
+
+# --------------------------------------------------------------------------
 # Metric maths
 # --------------------------------------------------------------------------
 
@@ -1515,10 +1568,14 @@ def sidebar():
 
         st.markdown('<div class="miraj-section">Reports</div>', unsafe_allow_html=True)
         st.file_uploader(
-            "Excel / CSV / PDF",
-            type=["xlsx", "xlsm", "csv", "pdf"],
+            "Excel / CSV / PDF / PowerPoint",
+            type=UPLOAD_TYPES,
             accept_multiple_files=True,
             key=f"upload_{st.session_state.get('upload_round', 0)}",
+        )
+        st.caption(
+            "System-generated files in any of these read straight in: "
+            "xlsx, xlsm, xls, csv, tsv, txt, pdf, pptx. Scanned PDFs are not read."
         )
 
         st.button("Use sample data", on_click=_load_sample_callback, width="stretch")
@@ -1585,7 +1642,7 @@ def main():
     uploaded = list(st.session_state.get(f"upload_{st.session_state.get('upload_round', 0)}") or [])
     if uploaded:
         payloads = tuple((f.name, f.getvalue()) for f in uploaded)
-        parsed = parse_uploads(payloads)
+        parsed = parse_reports(payloads)
     else:
         parsed = {"warnings": []}
 
@@ -1633,10 +1690,37 @@ def main():
             for warning in warnings:
                 st.warning(warning)
 
+    if parsed.get("files"):
+        with st.expander(f"What was read from each upload ({len(parsed['files'])})", expanded=bool(uploaded)):
+            rows = []
+            for file_row in parsed["files"]:
+                if file_row["tables"]:
+                    detail = ", ".join(f"{sheet} ({count} rows)" for sheet, count in file_row["tables"])
+                elif file_row["figures"]:
+                    detail = f"{file_row['figures']} labelled figures"
+                else:
+                    detail = "nothing read"
+                rows.append(
+                    {
+                        "File": file_row["name"],
+                        "Format": file_row["fmt"],
+                        "Read": detail,
+                        "Used": "yes" if file_row["recognised"] else "no",
+                    }
+                )
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+            if parsed.get("unrecognised"):
+                st.caption("Not recognised, so left out: " + ", ".join(parsed["unrecognised"]))
+
+    if parsed.get("field_sources"):
+        with st.expander(f"Where each figure came from ({len(parsed['field_sources'])})", expanded=False):
+            st.dataframe(pd.DataFrame(parsed["field_sources"]), hide_index=True)
+            st.caption("A later upload wins per field; type anything missing under Figures.")
+
     if parsed.get("pdf_figures"):
-        with st.expander("Figures found in the PDF", expanded=True):
+        with st.expander("Figures found in the file text", expanded=True):
             st.dataframe(
-                pd.DataFrame(parsed["pdf_figures"], columns=["Metric", "Value", "Line"]),
+                pd.DataFrame(parsed["pdf_figures"], columns=["Metric", "Value", "Source"]),
                 hide_index=True,
             )
             st.caption("Copy these into the sidebar — the PDF is not applied automatically.")
