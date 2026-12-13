@@ -558,10 +558,13 @@ PDF_LABELS = {
 
 def parse_pdf(payload: bytes, name: str, result: dict, warnings: list) -> list:
     try:
-        from PyPDF2 import PdfReader
+        from pypdf import PdfReader
     except ImportError:
-        warnings.append("PyPDF2 is not installed; PDF reading is unavailable.")
-        return []
+        try:
+            from PyPDF2 import PdfReader  # old name of the same library
+        except ImportError:
+            warnings.append("pypdf is not installed; PDF reading is unavailable.")
+            return []
 
     try:
         reader = PdfReader(io.BytesIO(payload))
