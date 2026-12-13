@@ -68,6 +68,28 @@ def to_num(series: pd.Series) -> pd.Series:
     return pd.to_numeric(cleaned, errors="coerce").fillna(0)
 
 
+def numericise(frame: pd.DataFrame) -> pd.DataFrame:
+    """'1,240' / '₹1,48,800' strings become numbers, in place.
+
+    A column is converted only when nearly every cell reads as a number, so
+    label columns like Item survive untouched.
+    """
+    for col in frame.columns:
+        series = frame[col]
+        if pd.api.types.is_numeric_dtype(series) or series.empty:
+            continue
+        values = series.astype(str).str.replace("₹", "", regex=False).str.strip()
+        plausible = values.str.fullmatch(r"[+-]?\d[\d,]*(?:\.\d+)?").fillna(False)
+        if not plausible.any() or plausible.mean() < 0.8:
+            continue
+        numbers = pd.to_numeric(values.str.replace(",", "", regex=False), errors="coerce")
+        if not numbers.notna().all():
+            continue
+        whole = numbers.dropna() % 1 == 0
+        frame[col] = numbers.astype("int64") if whole.all() else numbers
+    return frame
+
+
 def classify(df: pd.DataFrame):
     columns = list(df.columns)
     # A Particulars/Value sheet (one row per metric) is KPI data even though

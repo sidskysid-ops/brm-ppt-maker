@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from . import read_any
 from ..model import FileRead, ImportResult, Table
-from ..parsing import classify, metric_key, to_num
+from ..parsing import classify, metric_key, numericise, to_num
 from .sheets import clean_frame
 
 VALUE_COLUMNS = {"value", "val", "amount", "figure", "current"}
@@ -58,7 +58,7 @@ def _merge_read(result: ImportResult, read: FileRead) -> None:
             continue
         result.keep(
             kind,
-            Table(name=table.name, frame=clean_frame(table.frame), source=table.source),
+            Table(name=table.name, frame=numericise(clean_frame(table.frame)), source=table.source),
         )
 
     if read.text:

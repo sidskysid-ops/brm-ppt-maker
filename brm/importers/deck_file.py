@@ -12,10 +12,11 @@ import re
 import pandas as pd
 
 from ..model import FileRead, Table
-from ..parsing import PDF_LABELS, norm_text
+from ..parsing import PDF_LABELS, norm_text, numericise
+from .sheets import clean_frame
 
 
-def _tables_of(prs) -> list:
+def _tables_of(prs, name: str) -> list:
     tables = []
     for index, slide in enumerate(prs.slides, start=1):
         for shape in slide.shapes:
@@ -26,7 +27,12 @@ def _tables_of(prs) -> list:
                 continue
             header = [cell or f"Column {i + 1}" for i, cell in enumerate(rows[0])]
             frame = pd.DataFrame(rows[1:], columns=header)
-            tables.append(Table(name=f"slide {index}", frame=frame, source=f"slide {index}"))
+            cleaned = numericise(clean_frame(frame))
+            if cleaned.empty:
+                continue
+            tables.append(
+                Table(name=f"slide {index}", frame=cleaned, source=f"{name} · slide {index}")
+            )
     return tables
 
 
@@ -78,7 +84,7 @@ def read_pptx(name: str, payload: bytes) -> FileRead:
         read.ok = False
         read.warnings.append(f"{name}: could not open as a .pptx ({exc}).")
         return read
-    read.tables = _tables_of(prs)
+    read.tables = _tables_of(prs, name)
     read.text = _text_of(prs)
     read.figures = _figures(read.text or "")
     if not read.tables and not read.figures and not (read.text or "").strip():

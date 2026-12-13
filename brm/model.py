@@ -27,6 +27,11 @@ class Table:
         return 0 if self.frame is None else int(len(self.frame))
 
 
+def _file_of(table: Table) -> str:
+    """The upload a table came from: 'cafe.xlsx · Cafe' -> 'cafe.xlsx'."""
+    return str(table.source).split(" · ", 1)[0]
+
+
 @dataclass
 class FileRead:
     """Everything one uploaded file yielded."""
@@ -93,14 +98,19 @@ class ImportResult:
     def keep(self, kind: str, table: Table) -> None:
         """Merge one classified table.
 
-        A later upload wins, but a bare Total row (or an empty frame) never
-        replaces a fuller table we already have.
+        A later upload wins outright. Within one file the richest table wins:
+        a thinner sheet of the same kind never replaces a fuller one.
         """
         if table.frame is None or table.frame.empty:
             self.warnings.append(f"{table.source}: no rows after cleaning.")
             return
         previous = self.series.get(kind)
-        if previous is not None and not previous.frame.empty and table.rows <= previous.rows:
+        if (
+            previous is not None
+            and not previous.frame.empty
+            and _file_of(table) == _file_of(previous)
+            and table.rows <= previous.rows
+        ):
             self.warnings.append(
                 f"{table.source}: also looks like {kind} data, but "
                 f"'{previous.source}' has more rows - keeping that one."
